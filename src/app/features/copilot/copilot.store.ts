@@ -1,7 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { Api, errorMessage } from '../../core/api';
-import { Auth } from '../../core/auth';
-import { currentLang } from '../../core/i18n';
+import { Auth, apiHeaders } from '../../core/auth';
 import { ChatPart, ChatTurn, ConversationSummary, CopilotEvent } from '../../core/models';
 
 /** Global copilot state: shared by the slide-over panel and the full page. */
@@ -79,21 +78,21 @@ export class CopilotStore {
     this.abort = new AbortController();
 
     try {
-      const res = await fetch('/api/ai/copilot/chat', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${this.auth.token()}`,
-          'X-Lang': currentLang(),
-        },
-        body: JSON.stringify({
-          conversationId: this.conversationId() ?? undefined,
-          message,
-        }),
-        signal: this.abort.signal,
-      });
+      const post = () =>
+        fetch('/api/ai/copilot/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...apiHeaders() },
+          body: JSON.stringify({
+            conversationId: this.conversationId() ?? undefined,
+            message,
+          }),
+          signal: this.abort!.signal,
+        });
+      let res = await post();
+      // Expired access cookie: renew it once and retry; otherwise the session is over.
+      if (res.status === 401 && (await this.auth.refresh())) res = await post();
       if (res.status === 401) {
-        this.auth.logout();
+        this.auth.expire();
         return;
       }
       if (!res.ok || !res.body) {

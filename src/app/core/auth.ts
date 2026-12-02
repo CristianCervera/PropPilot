@@ -1,70 +1,111 @@
 import { HttpClient, HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
-import { catchError, firstValueFrom, throwError } from 'rxjs';
+import { catchError, firstValueFrom, from, switchMap, throwError } from 'rxjs';
 import { currentLang } from './i18n';
 import { User } from './models';
 
-const STORAGE_KEY = 'proppilot.session';
+/** Only the (non-secret) profile is kept in the browser: the session itself
+ * lives in httpOnly cookies that JavaScript cannot read. */
+const STORAGE_KEY = 'proppilot.user';
+/** Pre-cookie versions stored the JWT here; it is removed on startup. */
+const LEGACY_KEY = 'proppilot.session';
 
-interface Session {
-  token: string;
-  user: User;
-}
+/** Sent on every API call. Cross-site forms cannot add it, so the API uses it
+ * to reject CSRF attempts on cookie-authenticated requests. */
+export const CSRF_HEADER = { 'X-Requested-With': 'PropPilot' } as const;
 
-function readSession(): Session | null {
+const isAuthUrl = (url: string) => /\/api\/auth\/(login|refresh|logout)$/.test(url);
+
+function readUser(): User | null {
   try {
+    localStorage.removeItem(LEGACY_KEY);
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as Session) : null;
+    return raw ? (JSON.parse(raw) as User) : null;
   } catch {
     return null;
   }
 }
 
+function writeUser(user: User | null) {
+  try {
+    if (user) localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
+    else localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Storage unavailable: the profile lives only in memory.
+  }
+}
+
+/** Headers for raw `fetch` calls (the copilot stream) that skip HttpClient. */
+export const apiHeaders = (): Record<string, string> => ({ ...CSRF_HEADER, 'X-Lang': currentLang() });
+
 @Injectable({ providedIn: 'root' })
 export class Auth {
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
-  private readonly session = signal<Session | null>(readSession());
+  private readonly profile = signal<User | null>(readUser());
+  private refreshing?: Promise<boolean>;
 
-  readonly user = computed(() => this.session()?.user ?? null);
-  readonly token = computed(() => this.session()?.token ?? null);
-  readonly isLoggedIn = computed(() => !!this.session());
+  readonly user = this.profile.asReadonly();
+  readonly isLoggedIn = computed(() => !!this.profile());
 
   async login(email: string, password: string) {
-    const session = await firstValueFrom(
-      this.http.post<Session>('/api/auth/login', { email, password }),
+    const { user } = await firstValueFrom(
+      this.http.post<{ user: User }>('/api/auth/login', { email, password }),
     );
-    this.session.set(session);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
-    } catch {
-      // Storage unavailable: the session lives only in memory.
-    }
+    this.setUser(user);
+  }
+
+  /**
+   * Swaps the refresh cookie for a new access cookie. Concurrent 401s share
+   * one request, so the rotated refresh token is only used once.
+   */
+  refresh(): Promise<boolean> {
+    this.refreshing ??= fetch('/api/auth/refresh', { method: 'POST', headers: apiHeaders() })
+      .then(async (res) => {
+        if (!res.ok) return false;
+        const body = (await res.json()) as { user: User };
+        this.setUser(body.user);
+        return true;
+      })
+      .catch(() => false)
+      .finally(() => (this.refreshing = undefined));
+    return this.refreshing;
   }
 
   logout() {
-    this.session.set(null);
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // ignore
-    }
+    // Revoke the refresh token server-side; the local state is cleared anyway.
+    void fetch('/api/auth/logout', { method: 'POST', headers: apiHeaders() }).catch(() => undefined);
+    this.expire();
+  }
+
+  /** The session ended (expired or revoked): forget the user and go to /login. */
+  expire() {
+    this.setUser(null);
     void this.router.navigateByUrl('/login');
+  }
+
+  private setUser(user: User | null) {
+    this.profile.set(user);
+    writeUser(user);
   }
 }
 
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const auth = inject(Auth);
-  const token = auth.token();
   // X-Lang makes the API answer (errors, match reasons, AI output) in the UI language.
-  const headers: Record<string, string> = { 'X-Lang': currentLang() };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  const request = req.clone({ setHeaders: headers });
+  const request = req.clone({ setHeaders: apiHeaders() });
   return next(request).pipe(
     catchError((err: HttpErrorResponse) => {
-      if (err.status === 401 && !req.url.endsWith('/auth/login')) auth.logout();
-      return throwError(() => err);
+      if (err.status !== 401 || isAuthUrl(req.url)) return throwError(() => err);
+      // The access cookie lasts minutes: renew it once and replay the request.
+      return from(auth.refresh()).pipe(
+        switchMap((ok) => {
+          if (ok) return next(request);
+          auth.expire();
+          return throwError(() => err);
+        }),
+      );
     }),
   );
 };

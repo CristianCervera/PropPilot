@@ -14,7 +14,15 @@ function fmt(kind: 'eur' | 'compact' | 'num') {
       kind === 'eur'
         ? { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }
         : kind === 'compact'
-          ? { style: 'currency', currency: 'EUR', notation: 'compact', maximumFractionDigits: 1 }
+          ? {
+              style: 'currency',
+              currency: 'EUR',
+              notation: 'compact',
+              maximumFractionDigits: 1,
+              // '895 mil €', not '895,0 mil €' (newer ICU data keeps the zero).
+              // ES2023 option; the project's TS lib is ES2022.
+              ...({ trailingZeroDisplay: 'stripIfInteger' } as Intl.NumberFormatOptions),
+            }
           : { maximumFractionDigits: 0 },
     );
     cache.set(key, f);

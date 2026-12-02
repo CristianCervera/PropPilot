@@ -248,10 +248,13 @@ export class Agenda implements OnInit {
     if (!this.properties().length) {
       const [props, clients] = await Promise.all([
         this.api.properties({ statuses: ['disponible', 'reservado'], limit: 200 }),
-        this.api.clients(),
+        this.api.clients({
+          statuses: ['nuevo', 'contactado', 'cualificado', 'visitando', 'negociando'],
+          limit: 500,
+        }),
       ]);
       this.properties.set(props.items);
-      this.clients.set(clients.filter((c) => !['cerrado', 'perdido'].includes(c.status)));
+      this.clients.set(clients.items);
     }
   }
 
@@ -282,9 +285,13 @@ export class Agenda implements OnInit {
   }
 
   async remove(v: VisitWithRefs) {
-    await this.api.deleteVisit(v.id);
-    this.selected.set(null);
-    void this.load(this.weekStart());
+    try {
+      await this.api.deleteVisit(v.id);
+      this.selected.set(null);
+      void this.load(this.weekStart());
+    } catch (err) {
+      this.toasts.error(errorMessage(err));
+    }
   }
 
   prepare(v: VisitWithRefs) {

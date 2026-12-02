@@ -74,15 +74,15 @@ describe('CopilotStore', () => {
     expect(store.dataVersion()).toBe(0);
   });
 
-  it('sends the token and continues the same conversation', async () => {
-    vi.spyOn(TestBed.inject(Auth), 'token').mockReturnValue('jwt-9');
+  it('sends the CSRF and language headers (no token) and continues the same conversation', async () => {
     fetchMock.mockImplementation(async () => sseResponse([{ type: 'conversation', id: 7, title: 't' }, { type: 'done' }]));
     await store.send('hola');
     await store.send('¿y ahora?');
 
     const [url, init] = fetchMock.mock.calls[1];
     expect(url).toBe('/api/ai/copilot/chat');
-    expect((init.headers as Record<string, string>)['Authorization']).toBe('Bearer jwt-9');
+    expect((init.headers as Record<string, string>)['Authorization']).toBeUndefined();
+    expect((init.headers as Record<string, string>)['X-Requested-With']).toBe('PropPilot');
     expect((init.headers as Record<string, string>)['X-Lang']).toBe('es');
     expect(JSON.parse(init.body)).toEqual({ conversationId: 7, message: '¿y ahora?' });
   });
@@ -110,11 +110,24 @@ describe('CopilotStore', () => {
     expect(store.turns()).toEqual([{ role: 'user', parts: [{ type: 'text', text: 'hola' }] }]);
   });
 
-  it('logs out when the session expired', async () => {
-    const logout = vi.spyOn(TestBed.inject(Auth), 'logout').mockImplementation(() => {});
+  it('renews an expired access cookie and retries once', async () => {
+    const refresh = vi.spyOn(TestBed.inject(Auth), 'refresh').mockResolvedValue(true);
+    fetchMock
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(sseResponse([{ type: 'conversation', id: 5, title: 't' }, { type: 'done' }]));
+    await store.send('hola');
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(store.conversationId()).toBe(5);
+  });
+
+  it('ends the session when it cannot be renewed', async () => {
+    const auth = TestBed.inject(Auth);
+    vi.spyOn(auth, 'refresh').mockResolvedValue(false);
+    const expire = vi.spyOn(auth, 'expire').mockImplementation(() => {});
     fetchMock.mockResolvedValue(new Response(null, { status: 401 }));
     await store.send('hola');
-    expect(logout).toHaveBeenCalled();
+    expect(expire).toHaveBeenCalled();
   });
 
   it('ignores blank messages and messages sent while streaming', async () => {

@@ -456,15 +456,27 @@ export class PropertyDetailPage {
 
   async changeStatus(status: PropertyStatus) {
     const p = this.property()!;
-    await this.api.updateProperty(p.id, { status });
-    this.property.set({ ...p, status });
-    this.toasts.show(translate('detail.statusUpdated', { status: label('status', status) }));
+    try {
+      await this.api.updateProperty(p.id, { status });
+      this.property.set({ ...p, status });
+      this.toasts.show(translate('detail.statusUpdated', { status: label('status', status) }));
+    } catch (err) {
+      // Re-emit the stored status so the <select> snaps back.
+      this.property.set({ ...p });
+      this.toasts.error(errorMessage(err));
+    }
   }
 
   async remove() {
-    await this.api.deleteProperty(this.property()!.id);
-    this.toasts.show(translate('detail.deleted'));
-    void this.router.navigateByUrl('/properties');
+    try {
+      await this.api.deleteProperty(this.property()!.id);
+      this.toasts.show(translate('detail.deleted'));
+      void this.router.navigateByUrl('/properties');
+    } catch (err) {
+      // e.g. 403: only the assigned agent or an admin can delete it.
+      this.confirmDelete.set(false);
+      this.toasts.error(errorMessage(err));
+    }
   }
 
   async runValuation() {

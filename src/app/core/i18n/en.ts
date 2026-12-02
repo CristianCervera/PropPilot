@@ -311,6 +311,7 @@ export const en: Record<keyof typeof es, string> = {
 
   // Clients board
   "board.subtitle": "Drag the cards to move each client through the pipeline.",
+  "board.truncated": "Showing the {shown} most recent of {total} clients. Use search to find the rest.",
   "board.analyze": "Analyse pipeline",
   "board.analyzePrompt": "Analyse my client pipeline: where clients get stuck and who I should prioritise this week.",
   "board.newClient": "New client",

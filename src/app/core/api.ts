@@ -76,8 +76,8 @@ export class Api {
   }
 
   // Clients
-  clients = (f: { q?: string; statuses?: string[]; type?: string } = {}) =>
-    this.get<Client[]>('/clients', f);
+  clients = (f: { q?: string; statuses?: string[]; type?: string; limit?: number; offset?: number } = {}) =>
+    this.get<Paged<Client>>('/clients', f);
   client = (id: number) => this.get<ClientDetail>(`/clients/${id}`);
   createClient = (body: Partial<Client>) => this.post<Client>('/clients', body);
   updateClient = (id: number, body: Partial<Client>) => this.patch<Client>(`/clients/${id}`, body);

@@ -310,6 +310,7 @@ export const es = {
 
   // Clients board
   "board.subtitle": "Arrastra las tarjetas para mover a cada cliente por el embudo.",
+  "board.truncated": "Mostrando los {shown} clientes más recientes de {total}. Usa la búsqueda para encontrar el resto.",
   "board.analyze": "Analizar embudo",
   "board.analyzePrompt": "Analiza mi embudo de clientes: dónde se atascan y a quién debería priorizar esta semana.",
   "board.newClient": "Nuevo cliente",

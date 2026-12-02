@@ -300,9 +300,15 @@ export class ClientDetailPage {
   }
 
   async remove() {
-    await this.api.deleteClient(this.client()!.id);
-    this.toasts.show(translate('client.deleted'));
-    void this.router.navigateByUrl('/clients');
+    try {
+      await this.api.deleteClient(this.client()!.id);
+      this.toasts.show(translate('client.deleted'));
+      void this.router.navigateByUrl('/clients');
+    } catch (err) {
+      // e.g. 403: only the assigned agent or an admin can delete it.
+      this.confirmDelete.set(false);
+      this.toasts.error(errorMessage(err));
+    }
   }
 
   whatsapp(phone: string, text: string) {

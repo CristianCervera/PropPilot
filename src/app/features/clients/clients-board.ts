@@ -13,6 +13,9 @@ import { CopilotStore } from '../copilot/copilot.store';
 import { ClientForm } from './client-form';
 
 
+/** The board shows the most recently updated clients (the API caps pages at 500). */
+const BOARD_LIMIT = 500;
+
 @Component({
   selector: 'app-clients-board',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -23,6 +26,11 @@ import { ClientForm } from './client-form';
         <div>
           <h1 class="h-display text-2xl font-semibold sm:text-3xl">{{ 'title.clients' | t }}</h1>
           <p class="mt-1 text-sm text-muted">{{ 'board.subtitle' | t }}</p>
+          @if (total() > clients().length) {
+            <p class="mt-1 text-xs text-faint" data-testid="truncated">
+              {{ 'board.truncated' | t: { shown: clients().length, total: total() } }}
+            </p>
+          }
         </div>
         <div class="flex gap-2">
           <button class="btn btn-ghost" (click)="copilot.open(t('board.analyzePrompt'))">
@@ -123,6 +131,7 @@ export class ClientsBoard {
 
   protected readonly t = translate;
   protected readonly clients = signal<Client[]>([]);
+  protected readonly total = signal(0);
   protected readonly q = signal('');
   protected readonly mode = signal<'board' | 'table'>('board');
   protected readonly creating = signal(false);
@@ -152,7 +161,9 @@ export class ClientsBoard {
 
   private async load() {
     try {
-      this.clients.set(await this.api.clients());
+      const page = await this.api.clients({ limit: BOARD_LIMIT });
+      this.clients.set(page.items);
+      this.total.set(page.total);
     } catch (err) {
       this.toasts.error(errorMessage(err));
     }

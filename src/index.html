@@ -5,6 +5,11 @@
   <title>PropPilot · CRM inmobiliario con IA</title>
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Content Security Policy. script-src is not listed here on purpose: the
+       production build adds its own policy with hashes of the inline scripts
+       (angular.json → security.autoCsp), and both policies are enforced.
+       Images: own uploads, data/blob previews and https photos + map tiles. -->
+  <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'; worker-src 'self'; connect-src 'self'; img-src 'self' data: blob: https:; media-src 'self'; font-src 'self' https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com">
   <meta name="theme-color" content="#0b0818">
   <script>
     // Apply the saved/OS theme before first paint (ThemeService takes over after boot).

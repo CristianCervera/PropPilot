@@ -1,27 +1,21 @@
 # PropPilot · CRM inmobiliario con IA (frontend)
 
-Frontend en Angular. La API está en [PropPilot-back](https://github.com/CristianCervera/PropPilot-back).
+Aplicación Angular de PropPilot: gestión de inmuebles, clientes y visitas con IA integrada (Claude).
+La API (NestJS) está en [PropPilot-back](https://github.com/CristianCervera/PropPilot-back); allí se
+documentan la configuración del servidor, la seguridad y la base de datos.
 
-> El proyecto está dividido en dos repositorios. Para trabajar en local, clónalos uno junto al otro
-> con estos nombres de carpeta, que son los que usan los comandos de este README:
+> El proyecto está dividido en dos repositorios. Para trabajar en local, clónalos uno junto al otro:
 >
 > ```bash
 > git clone git@github.com:CristianCervera/PropPilot.git frontend
 > git clone git@github.com:CristianCervera/PropPilot-back.git backend
 > ```
 
-Gestión de inmuebles, clientes y visitas con IA integrada (Claude).
-
-| Capa | Tecnología |
-|---|---|
-| Frontend | Angular 22 (standalone + signals), Tailwind CSS v4, Leaflet, Angular CDK |
-| Backend | NestJS 12 (TypeScript, ESM), Drizzle ORM, validación con Zod |
-| Base de datos | PostgreSQL. En desarrollo, **PGlite** (Postgres embebido, sin instalar nada) |
-| IA | Claude Opus 5.5 vía `@anthropic-ai/sdk` |
+Tecnología: Angular 22 (standalone + signals), Tailwind CSS v4, Leaflet y Angular CDK.
 
 ## Funciones de IA
 
-- **Copiloto** (Ctrl+K desde cualquier pantalla): agente con herramientas sobre el CRM. Busca inmuebles y clientes, cruza la cartera, revisa la agenda, agenda visitas y actualiza estados. Respuestas en streaming (SSE) y conversaciones guardadas.
+- **Copiloto** (Ctrl+K desde cualquier pantalla): agente con herramientas sobre el CRM. Busca inmuebles y clientes, cruza la cartera, revisa la agenda, agenda visitas y actualiza estados. Respuestas en streaming y conversaciones guardadas.
 - **Búsqueda en lenguaje natural**: «ático con terraza en Madrid por menos de 1M» se convierte en filtros.
 - **Autocompletar ficha**: pegas las notas de captación o el email del propietario y la IA rellena el formulario.
 - **Generador de anuncios** con análisis de fotos (visión), varios tonos e idiomas, y post para redes.
@@ -30,75 +24,63 @@ Gestión de inmuebles, clientes y visitas con IA integrada (Claude).
 - **Matching** cliente ↔ inmueble y mensajes personalizados por WhatsApp o email.
 - **Briefing diario** en el panel de inicio.
 
+## Puesta en marcha
+
+Arranca primero la API (ver su README), y después:
+
+```bash
+npm install
+npm start                   # http://localhost:4200  (en WSL sobre /mnt/c: npm run start:wsl)
+```
+
+`proxy.conf.json` reenvía `/api` y `/uploads` a `http://localhost:3000`, así que la app y la API
+comparten origen. En producción, sírvelas también bajo el mismo dominio y por HTTPS.
+
+Acceso de demostración: **admin@proppilot.dev / proppilot**.
+
+## Sesión y seguridad
+
+- La sesión vive en **cookies `httpOnly`** que pone la API: el JavaScript de la página no puede leer
+  el token. En `localStorage` solo se guarda el perfil (nombre, email, rol) para pintar la interfaz.
+- El token de acceso dura minutos. Ante un 401, `authInterceptor` (y el stream del copiloto) piden
+  `/api/auth/refresh` **una sola vez** aunque fallen varias peticiones a la vez, y repiten la petición.
+  Si no se puede renovar, se vuelve a `/login`.
+- Todas las peticiones llevan `X-Requested-With: PropPilot` (protección CSRF) y `X-Lang`.
+- **Content Security Policy**: `src/index.html` fija una política para imágenes, estilos, fuentes y
+  conexiones, y la build de producción añade la de scripts con hashes de los scripts en línea
+  (`security.autoCsp` en `angular.json`). Si añades un recurso externo (otra CDN, otro servidor de
+  teselas…), añádelo a la política o el navegador lo bloqueará.
+
 ## Idiomas (español / inglés)
 
 El selector **ES | EN** (barra lateral y pantalla de login) cambia el idioma al instante, sin recargar.
 Se recuerda en el navegador y, la primera vez, se usa el idioma del navegador.
 
-- **Frontend**: `frontend/src/app/core/i18n.ts` (servicio, pipes `t`, `td` y `d`) y los diccionarios
-  `core/i18n/es.ts` / `en.ts`. `en.ts` está tipado contra `es.ts` y las plantillas usan
-  `strictTemplates`, así que una clave que falte o esté mal escrita rompe la compilación.
-- **Backend**: el frontend envía `X-Lang` en cada petición. Errores, motivos del matching y todas
-  las respuestas de la IA (copiloto incluido) llegan en ese idioma (`backend/src/common/i18n.ts`).
-  El anuncio generado usa el idioma elegido en su propio selector.
-- Los datos que introduce la agencia (títulos, descripciones, notas) no se traducen. Lo que la IA
-  ya guardó (valoraciones, resúmenes de clientes) queda en el idioma en que se generó.
+- `src/app/core/i18n.ts` (servicio, pipes `t`, `td` y `d`) y los diccionarios `core/i18n/es.ts` /
+  `en.ts`. `en.ts` está tipado contra `es.ts` y las plantillas usan `strictTemplates`, así que una
+  clave que falte o esté mal escrita rompe la compilación.
+- La API responde (errores, matching, IA) en el idioma de la cabecera `X-Lang`. El anuncio generado
+  usa el idioma elegido en su propio selector.
+- Los datos que introduce la agencia (títulos, descripciones, notas) no se traducen. Lo que la IA ya
+  guardó (valoraciones, resúmenes de clientes) queda en el idioma en que se generó.
 
 Para añadir un idioma: crea `core/i18n/<código>.ts` con las mismas claves, añádelo a `LANGS` y
 `LOCALES` en `i18n.ts` y registra su `locale` de Angular.
 
-## Puesta en marcha
-
-```bash
-# 1. Backend (http://localhost:3000/api)
-cd backend
-npm install
-cp .env.example .env        # añade tu ANTHROPIC_API_KEY
-npm run start:dev           # en WSL sobre /mnt/c usa: npm run start:dev:wsl
-
-# 2. Frontend (http://localhost:4200)
-cd frontend
-npm install
-npm start                   # en WSL sobre /mnt/c usa: npm run start:wsl
-```
-
-La primera vez se crea la base de datos en `backend/.data/pglite` con datos de demostración.
-Acceso: **admin@proppilot.dev / proppilot**.
-
-Sin `ANTHROPIC_API_KEY` todo el CRM funciona y las funciones de IA muestran un aviso.
-
-### PostgreSQL real (producción)
-
-Define `DATABASE_URL=postgres://…` en `backend/.env`. Las migraciones (`backend/drizzle/`) se aplican al arrancar.
-Si cambias `src/db/schema.ts`, genera una migración con `npm run db:generate`.
-
 ## Tests
 
 ```bash
-cd backend
-npm test              # unitarios: matching, validación, auth, Claude (sin red)
-npm run test:e2e      # integración: API completa sobre PGlite en memoria + seed
-npm run test:all      # ambos
-
-cd frontend
 npm run test:ci       # Vitest + jsdom (npm test lo deja en modo watch)
+npm run build
 ```
 
-Los tests no llaman a Claude ni necesitan `ANTHROPIC_API_KEY`: los de IA usan un Claude
-simulado que devuelve respuestas guionizadas, incluido el bucle del copiloto con herramientas
-y streaming SSE. Cada fichero e2e arranca la API con su propia base de datos en memoria
-(`PGLITE_DIR=memory://`), así que no tocan `backend/.data`.
+La CI (GitHub Actions) ejecuta los tests y la build en cada push y pull request.
 
 ## Estructura
 
 ```
-backend/src
-  ai/            Claude: búsqueda, anuncios, valoración, insights, briefing
-  ai/copilot/    agente con herramientas + streaming SSE
-  properties/ clients/ visits/ dashboard/ matching/ auth/
-  db/            esquema Drizzle, conexión (Postgres/PGlite) y seed
-frontend/src/app
-  core/          API, auth, modelos, formato
+src/app
+  core/          API, sesión (auth), modelos, formato, i18n
   shared/        iconos, tarjetas, modal, markdown, toasts
   layout/        shell con barra lateral y panel del copiloto
   features/      dashboard, properties, clients, agenda, copilot, login

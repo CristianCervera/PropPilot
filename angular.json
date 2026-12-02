@@ -30,7 +30,10 @@
             ],
             "allowedCommonJsDependencies": [
               "leaflet"
-            ]
+            ],
+            "security": {
+              "autoCsp": true
+            }
           },
           "configurations": {
             "production": {
